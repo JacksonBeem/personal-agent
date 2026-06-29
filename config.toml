@@ -1,0 +1,52 @@
+# Runtime configuration for the personal agent.
+
+[model]
+# Name of the local Ollama model to use. Must be a tool-calling-capable model.
+# NOTE: as of this writing no tool-calling chat model is pulled locally; pull one
+# (e.g. `ollama pull qwen2.5:7b-instruct`) before driving the agent live. The
+# automated tests do not need a model — they inject a fake.
+name = "qwen2.5:7b-instruct"
+base_url = "http://localhost:11434/v1"
+api_key = "ollama"          # Ollama ignores this; the OpenAI client just needs a value.
+
+# Optional failover chain (OpenClaw-style): if the primary model errors, the
+# router tries these in order. Each inherits base_url/api_key from [model]
+# unless overridden. Uncomment and add a real second provider to use it.
+# [[model.fallbacks]]
+# name = "claude-opus-4-8"
+# base_url = "https://api.anthropic.com/v1"   # an OpenAI-compatible endpoint
+# api_key = "sk-..."
+
+[agent]
+max_iterations = 8          # Safety cap on tool-call rounds per turn.
+
+[memory]
+enabled = true              # Inject relevant past episodes via FTS5 recall.
+recall_limit = 5            # Max recalled snippets per turn.
+
+[gate]
+# Only these tiers run without asking a human. Everything else is gated.
+# Conservative default: auto-approve READ_ONLY only.
+auto_approve_tiers = ["read_only"]
+# Where approvals are answered: "terminal" (y/a/n on stdin) or "web" (the panel).
+# Same Resolver contract either way — this just injects a different resolver.
+resolver = "web"
+
+[web]
+# The control panel: live episode feed + approvals queue + current model.
+# It binds to 127.0.0.1 ONLY (hard constraint — see agent/server.py). For phone
+# access, put Tailscale at the network layer; do NOT change the bind here.
+enabled = true
+port = 8765
+
+# MCP servers launched over stdio at startup. `command` may be "python"; it is
+# resolved to the current interpreter so the right venv is used.
+[[mcp.servers]]
+name = "echo"
+command = "python"
+args = ["-m", "servers.echo_server"]
+
+[[mcp.servers]]
+name = "notes"
+command = "python"
+args = ["-m", "servers.notes_server"]
