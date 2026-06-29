@@ -46,9 +46,13 @@ class Config:
     mcp_servers: tuple[MCPServerConfig, ...]
     memory_enabled: bool
     recall_limit: int
-    resolver_kind: str  # "terminal" | "web"
+    resolver_kind: str  # "terminal" | "web" | "both"
     web_enabled: bool
     web_port: int
+    # Shared panel token. When set, every panel request must present it (login
+    # cookie or Bearer header). None disables auth — only safe on a loopback
+    # bind, which is the default. See agent/web.py.
+    auth_token: str | None
 
 
 def _require(table: dict[str, Any], key: str, ctx: str) -> Any:
@@ -101,16 +105,21 @@ def load_config(path: str = "config.toml") -> Config:
         )
 
     resolver_kind = str(gate.get("resolver", "terminal")).lower()
-    if resolver_kind not in ("terminal", "web"):
+    if resolver_kind not in ("terminal", "web", "both"):
         raise ConfigError(
-            f"[gate] resolver must be 'terminal' or 'web', got {resolver_kind!r}"
+            f"[gate] resolver must be 'terminal', 'web', or 'both', got "
+            f"{resolver_kind!r}"
         )
     web_enabled = bool(web.get("enabled", False))
-    if resolver_kind == "web" and not web_enabled:
+    if resolver_kind in ("web", "both") and not web_enabled:
         raise ConfigError(
-            "resolver = 'web' requires [web] enabled = true (the panel is the "
-            "approval surface)"
+            f"resolver = {resolver_kind!r} requires [web] enabled = true (the "
+            "panel is an approval surface)"
         )
+
+    # The env var wins over the file so the secret need not live in config.toml.
+    auth_token = (os.environ.get("AGENT_PANEL_TOKEN") or web.get("auth_token") or "")
+    auth_token = auth_token.strip() or None
 
     return Config(
         model_name=primary_name,
@@ -125,4 +134,5 @@ def load_config(path: str = "config.toml") -> Config:
         resolver_kind=resolver_kind,
         web_enabled=web_enabled,
         web_port=int(web.get("port", 8765)),
+        auth_token=auth_token,
     )

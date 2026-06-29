@@ -42,10 +42,17 @@ class ToolCall:
 
 @dataclass
 class ModelTurn:
-    """One model response: free text and/or a list of tool calls."""
+    """One model response: free text and/or a list of tool calls.
+
+    ``usage`` carries the provider's token accounting for this single response
+    when available (prompt/completion/total). It is ``None`` for backends that
+    do not report it (e.g. the test fakes), and the loop sums it across the
+    turn's iterations for the metrics panel.
+    """
 
     text: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: dict[str, int] | None = None
 
 
 @runtime_checkable
@@ -84,7 +91,16 @@ class OpenAICompatModel:
             tool_calls.append(
                 ToolCall(id=call.id, name=call.function.name, arguments=arguments)
             )
-        return ModelTurn(text=message.content, tool_calls=tool_calls)
+        usage = None
+        if response.usage is not None:
+            usage = {
+                "prompt_tokens": int(getattr(response.usage, "prompt_tokens", 0) or 0),
+                "completion_tokens": int(
+                    getattr(response.usage, "completion_tokens", 0) or 0
+                ),
+                "total_tokens": int(getattr(response.usage, "total_tokens", 0) or 0),
+            }
+        return ModelTurn(text=message.content, tool_calls=tool_calls, usage=usage)
 
 
 class OllamaModel(OpenAICompatModel):

@@ -76,10 +76,10 @@ class WebServer:
 
 
 async def run_panel(
-    db: Any, resolver: Any, registry: Any, config: Any, bus: Any
+    db: Any, resolver: Any, registry: Any, config: Any, bus: Any, session: Any = None
 ) -> WebServer:
     """Build the panel app and start its server. Returns the running WebServer."""
-    app = create_app(db, resolver, registry, config, bus)
+    app = create_app(db, resolver, registry, config, bus, session)
     server = WebServer(app, host="127.0.0.1", port=config.web_port)
     port = await server.start()
     log.info("control panel on http://127.0.0.1:%d", port)

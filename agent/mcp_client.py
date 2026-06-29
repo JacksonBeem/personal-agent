@@ -41,6 +41,10 @@ class ToolEntry:
     schema: dict
     tier: Tier
     session: ClientSession
+    # If the tool declares itself a context source (e.g. ``context_source: "file"``
+    # in its metadata), the loop records what it pulled into context so the panel
+    # can show it. ``None`` for ordinary tools.
+    context_kind: str | None = None
 
 
 class ToolRegistry:
@@ -58,6 +62,11 @@ class ToolRegistry:
         entry = self.tools.get(name)
         # Unknown tool -> treat as unsafe (conservative), same as classify_tool.
         return entry.tier if entry is not None else Tier.SIDE_EFFECT
+
+    def context_kind_of(self, name: str) -> str | None:
+        """The tool's declared context-source kind (e.g. ``"file"``), or None."""
+        entry = self.tools.get(name)
+        return entry.context_kind if entry is not None else None
 
     def openai_tools(self) -> list[dict]:
         """The tool list in OpenAI/Ollama function-calling format."""
@@ -122,6 +131,7 @@ async def _run_server(
                             schema=tool.inputSchema or {},
                             tier=classify_tool(tool.name, meta),
                             session=session,
+                            context_kind=meta.get("context_source"),
                         )
                     )
                 ready.set()  # tools registered; connect_servers may proceed

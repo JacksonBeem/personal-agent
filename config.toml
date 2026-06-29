@@ -28,16 +28,25 @@ recall_limit = 5            # Max recalled snippets per turn.
 # Only these tiers run without asking a human. Everything else is gated.
 # Conservative default: auto-approve READ_ONLY only.
 auto_approve_tiers = ["read_only"]
-# Where approvals are answered: "terminal" (y/a/n on stdin) or "web" (the panel).
+# Where approvals are answered: "terminal" (y/a/n on stdin), "web" (the panel),
+# or "both" (co-equal — answer from whichever surface you're at; first wins).
 # Same Resolver contract either way — this just injects a different resolver.
-resolver = "web"
+# "web" and "both" require [web] enabled = true.
+resolver = "both"
 
 [web]
-# The control panel: live episode feed + approvals queue + current model.
+# The control panel: chat + live feed + approvals queue + metrics/context.
 # It binds to 127.0.0.1 ONLY (hard constraint — see agent/server.py). For phone
-# access, put Tailscale at the network layer; do NOT change the bind here.
+# / remote access, put Tailscale at the network layer (`tailscale serve` ->
+# 127.0.0.1:8765); do NOT change the bind here. See HOSTING_SETUP.md.
 enabled = true
 port = 8765
+
+# Shared panel token. When set, the panel requires a login (or Bearer header) on
+# every request — required before exposing it to any device beyond this machine.
+# PREFER the AGENT_PANEL_TOKEN env var (keeps the secret out of this file); the
+# env var overrides this. Leave empty to disable auth (loopback-only dev).
+auth_token = ""
 
 # MCP servers launched over stdio at startup. `command` may be "python"; it is
 # resolved to the current interpreter so the right venv is used.
@@ -50,3 +59,11 @@ args = ["-m", "servers.echo_server"]
 name = "notes"
 command = "python"
 args = ["-m", "servers.notes_server"]
+
+# Read-only filesystem access, used as a context source. Files it reads show up
+# in the panel's "in context" view. Confined to AGENT_FS_ROOT (defaults to the
+# project directory); see servers/fs_server.py.
+[[mcp.servers]]
+name = "fs"
+command = "python"
+args = ["-m", "servers.fs_server"]

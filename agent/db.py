@@ -72,7 +72,8 @@ async def init_db(path: str) -> None:
             ts      TEXT NOT NULL,
             kind    TEXT NOT NULL,       -- user_msg | model_msg | tool_call |
                                          -- tool_result | approval_request |
-                                         -- approval_resolved
+                                         -- approval_resolved | memory_recall |
+                                         -- context_file | turn_metrics
             payload TEXT NOT NULL        -- JSON
         )
         """
@@ -293,6 +294,85 @@ async def get_recent_episodes(limit: int = 50) -> list[dict[str, Any]]:
         {"id": r[0], "ts": r[1], "kind": r[2], "payload": json.loads(r[3])}
         for r in rows
     ]
+
+
+async def get_context_files(limit: int = 50) -> list[dict[str, Any]]:
+    """Distinct files most recently pulled into context, newest first.
+
+    Sourced from ``context_file`` episodes (logged by the loop when a
+    context-source tool reads a file). Deduplicated by path, keeping the most
+    recent read of each.
+    """
+    conn = _connection()
+    cursor = await conn.execute(
+        "SELECT ts, payload FROM episodes WHERE kind = 'context_file' "
+        "ORDER BY id DESC LIMIT ?",
+        (limit,),
+    )
+    rows = await cursor.fetchall()
+    seen: set[str] = set()
+    files: list[dict[str, Any]] = []
+    for ts, payload in rows:
+        data = json.loads(payload)
+        path = data.get("path")
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        files.append({"path": path, "tool": data.get("tool"), "ts": ts})
+    return files
+
+
+async def get_metrics_summary() -> dict[str, Any]:
+    """Aggregate ``turn_metrics`` episodes into cumulative totals + the last turn.
+
+    Returns zeroed totals when no turns have run yet, so the panel can render
+    before the first turn.
+    """
+    episodes = await get_episodes("turn_metrics")
+    totals = {
+        "turns": 0,
+        "tool_calls": 0,
+        "approved": 0,
+        "denied": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+    }
+    latencies: list[int] = []
+    for episode in episodes:
+        payload = episode["payload"]
+        totals["turns"] += 1
+        for key in (
+            "tool_calls",
+            "approved",
+            "denied",
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+        ):
+            totals[key] += int(payload.get(key) or 0)
+        if payload.get("latency_ms") is not None:
+            latencies.append(int(payload["latency_ms"]))
+    return {
+        "totals": totals,
+        "avg_latency_ms": round(sum(latencies) / len(latencies)) if latencies else None,
+        "last_turn": episodes[-1]["payload"] if episodes else None,
+    }
+
+
+async def get_latest_recall() -> dict[str, Any] | None:
+    """The most recent memory-recall event (query + recalled snippets), or None."""
+    conn = _connection()
+    cursor = await conn.execute(
+        "SELECT ts, payload FROM episodes WHERE kind = 'memory_recall' "
+        "ORDER BY id DESC LIMIT 1"
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    ts, payload = row
+    data = json.loads(payload)
+    return {"ts": ts, "query": data.get("query"), "hits": data.get("hits", [])}
 
 
 async def get_pending_approvals() -> list[dict[str, Any]]:
